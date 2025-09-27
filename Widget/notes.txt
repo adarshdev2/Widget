@@ -1,0 +1,45 @@
+#!/bin/bash
+
+export ANDROID_HOME=/home/yourname/android-sdk
+export PATH=$ANDROID_HOME/build-tools/22.0.1:$PATH
+
+rm -rf bin gen classes.dex MyApp-*.apk
+mkdir -p bin gen
+
+echo "[1] Generating R.java..."
+aapt package -f -m -J gen -M AndroidManifest.xml -S res -I $ANDROID_HOME/platforms/android-22/android.jar || exit 1
+
+echo "[2] Compiling Java..."
+javac -d bin -classpath $ANDROID_HOME/platforms/android-22/android.jar $(find src -name "*.java") $(find gen -name "*.java") || exit 1
+
+javac -source 1.8 -target 1.8 -bootclasspath $ANDROID_HOME/platforms/android-22/android.jar \
+-classpath $ANDROID_HOME/platforms/android-22/android.jar -d bin \
+$(find src -name "*.java") $(find gen -name "*.java")
+
+echo "[3] Creating DEX..."
+dx --dex --output=classes.dex bin/ || exit 1
+
+echo "[4] Packaging APK..."
+aapt package -f -M AndroidManifest.xml -S res -I $ANDROID_HOME/platforms/android-22/android.jar -F Widget-unsigned.apk bin/ || exit 1
+
+echo "[5] Adding DEX to APK..."
+aapt add Widget-unsigned.apk classes.dex || exit 1
+
+echo "[6] Aligning APK..."
+zipalign -f 4 Widget-unsigned.apk Widget-aligned.apk || exit 1
+
+keytool -genkey -v -keystore my-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mynewalias
+
+echo "[7] Signing APK..."
+apksigner sign --ks my-key.jks --out Widget-signed.apk Widget-aligned.apk || exit 1
+
+apksigner sign \
+  --ks my-key.jks \
+  --ks-key-alias mynewalias \
+  --out StudentInfo-signed.apk \
+  StudentInfo-aligned.apk
+
+  adb install -r Widget-signed.apk
+
+
+echo "[8] Build complete. APK ready: MyApp-signed.apk"
